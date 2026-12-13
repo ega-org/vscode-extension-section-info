@@ -5,7 +5,7 @@
   "version": "0.55.0",
   "publisher": "akiega",
   "license": "MIT",
-  "repository": "https://github.com/AkiEga/vscode-extension-section-info.git",
+  "repository": "https://github.com/ega-org/vscode-extension-section-info.git",
   "engines": {
     "vscode": "^1.146.0"
   },
@@ -24,7 +24,7 @@
         "section-info.output.formats": {
           "type": "array",
           "default": [],
-          "description": "format for section info\nDetail info: https://github.com/AkiEga/vscode-extension-section-info"
+          "description": "format for section info\nDetail info: https://github.com/ega-org/vscode-extension-section-info"
         }
       }
     },
