@@ -117,7 +117,7 @@ jobs:
           fi
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - run: npm ci --no-audit --no-fund
       - name: Run minimum VS Code extension tests (Linux)
         if: runner.os == 'Linux'
@@ -187,7 +187,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
       - name: Apply compatible lockfile fixes
         id: fix
@@ -254,7 +254,7 @@ jobs:
           name: security-lockfile
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Run minimum VS Code extension tests (Linux)
