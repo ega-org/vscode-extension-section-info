@@ -59,4 +59,44 @@ suite('Copy selection integration', function () {
 			`file: ${relativePath}\nline:1\ncode:\n\`\`\`typescript\n      line\n\`\`\`\n`
 		);
 	});
+
+	const screenshotDir = process.env.SECTION_INFO_SCREENSHOT_DIR;
+	if (screenshotDir) {
+		test('displays a source selection and the Markdown copied by Section Info', async () => {
+			const sample = path.join(screenshotDir, 'estimate.ts');
+			fs.writeFileSync(sample, [
+				'// Select a section of code and copy it as Markdown.',
+				'export function estimateTotal(price: number, quantity: number) {',
+				'  const subtotal = price * quantity;',
+				'  return subtotal * 1.08;',
+				'}',
+				''
+			].join('\n'));
+			const source = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(sample));
+			source.selection = new vscode.Selection(2, 2, 3, 25);
+			await vscode.commands.executeCommand('extension.QuickCopyAsMd.copyToClipboard');
+			const expected = 'file: estimate.ts\nline:3-4\ncode:\n```typescript\n  const subtotal = price * quantity;\n  return subtotal * 1.08;\n```\n';
+			assert.strictEqual(await vscode.env.clipboard.readText(), expected);
+
+			const markdown = await vscode.workspace.openTextDocument({
+				language: 'markdown',
+				content: '# Copied with Section Info\n\n'
+			});
+			const output = await vscode.window.showTextDocument(markdown, vscode.ViewColumn.Beside);
+			output.selection = new vscode.Selection(2, 0, 2, 0);
+			await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
+			assert.strictEqual(markdown.getText(), `# Copied with Section Info\n\n${expected}`);
+			await vscode.window.showTextDocument(source.document, source.viewColumn);
+
+			fs.writeFileSync(path.join(screenshotDir, 'ready'), '');
+			const done = path.join(screenshotDir, 'done');
+			const deadline = Date.now() + 20000;
+			while (!fs.existsSync(done) && Date.now() < deadline) {
+				await new Promise(resolve => setTimeout(resolve, 250));
+			}
+			assert.ok(fs.existsSync(done), 'Screenshot capture did not complete');
+			await vscode.window.showTextDocument(markdown, output.viewColumn);
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+		});
+	}
 });
