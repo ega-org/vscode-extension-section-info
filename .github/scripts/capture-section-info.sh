@@ -3,6 +3,7 @@ set -euo pipefail
 
 export SECTION_INFO_SCREENSHOT_DIR
 SECTION_INFO_SCREENSHOT_DIR=$(mktemp -d "$RUNNER_TEMP/section-info.XXXXXX")
+mkdir "$SECTION_INFO_SCREENSHOT_DIR/demo"
 test_pid=
 cleanup() {
   if [[ -n "$test_pid" ]]; then

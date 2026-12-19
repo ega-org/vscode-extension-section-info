@@ -63,7 +63,7 @@ suite('Copy selection integration', function () {
 	const screenshotDir = process.env.SECTION_INFO_SCREENSHOT_DIR;
 	if (screenshotDir) {
 		test('displays a source selection and the Markdown copied by Section Info', async () => {
-			const sample = path.join(screenshotDir, 'estimate.ts');
+			const sample = path.join(screenshotDir, 'demo', 'estimate.ts');
 			fs.writeFileSync(sample, [
 				'// Select a section of code and copy it as Markdown.',
 				'export function estimateTotal(price: number, quantity: number) {',
@@ -86,6 +86,9 @@ suite('Copy selection integration', function () {
 			output.selection = new vscode.Selection(2, 0, 2, 0);
 			await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
 			assert.strictEqual(markdown.getText(), `# Copied with Section Info\n\n${expected}`);
+			await vscode.commands.executeCommand('workbench.action.closeSidebar');
+			await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+			await vscode.commands.executeCommand('notifications.clearAll');
 			await vscode.window.showTextDocument(source.document, source.viewColumn);
 
 			fs.writeFileSync(path.join(screenshotDir, 'ready'), '');
