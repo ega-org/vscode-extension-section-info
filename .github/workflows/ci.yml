@@ -30,6 +30,9 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Test screenshot publisher
+        if: runner.os == 'Linux' && matrix.vscode == 'stable'
+        run: python3 -B -m unittest discover -s .github/scripts -p test_publish_section_info_screenshot.py
       - run: npm run package
       - if: runner.os == 'Linux'
         run: xvfb-run -a npm test
