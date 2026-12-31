@@ -188,9 +188,13 @@ jobs:
             exit 1
           fi
 
+  # plan-release is always skipped on release events, so these jobs need explicit
+  # status checks instead of the implicit success() that skips them.
   package:
-    if: github.event_name == 'release'
-    needs: test
+    if: >-
+      !cancelled() && github.event_name == 'release' &&
+      needs.validate.result == 'success' && needs.test.result == 'success'
+    needs: [validate, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4.4.0
@@ -210,8 +214,10 @@ jobs:
           if-no-files-found: error
 
   attach:
-    if: github.event_name == 'release'
-    needs: package
+    if: >-
+      !cancelled() && github.event_name == 'release' &&
+      needs.validate.result == 'success' && needs.package.result == 'success'
+    needs: [validate, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -226,8 +232,10 @@ jobs:
           fail_on_unmatched_files: true
 
   publish:
-    if: github.event_name == 'release'
-    needs: attach
+    if: >-
+      !cancelled() && github.event_name == 'release' &&
+      needs.validate.result == 'success' && needs.attach.result == 'success'
+    needs: [validate, attach]
     runs-on: ubuntu-latest
     environment: marketplace-production
     permissions:
