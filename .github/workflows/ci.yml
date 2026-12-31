@@ -33,6 +33,9 @@ jobs:
       - name: Test screenshot publisher
         if: runner.os == 'Linux' && matrix.vscode == 'stable'
         run: python3 -B -m unittest discover -s .github/scripts -p test_publish_section_info_screenshot.py
+      - name: Test release planning
+        if: runner.os == 'Linux' && matrix.vscode == 'stable'
+        run: node --test .github/scripts/plan-release.test.mjs
       - name: Package VSIX
         run: npx --no-install vsce package --no-dependencies --out extension.vsix
       - if: runner.os == 'Linux'
