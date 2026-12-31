@@ -2,20 +2,22 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { compareVersions, fetchMarketplaceVersion, parseVersion } from './marketplace-version.mjs';
 
-export async function planRelease({ before, manifest, sha, lookupTag, latestVersion }) {
+export async function planRelease({ before, manifest, sha, lookupTag, isAncestor, latestVersion }) {
   const { version } = manifest;
   const current = parseVersion(version);
-  if (compareVersions(current, parseVersion(before)) <= 0) {
-    return { reason: `Version did not increase (${before} → ${version}).` };
-  }
+  const increased = compareVersions(current, parseVersion(before)) > 0;
 
   const tag = `release/v${version}`;
   const target = lookupTag(tag);
   if (target === sha) {
     return { reason: `${tag} already points to ${sha}.` };
   }
-  if (target) {
+  // An unchanged version legitimately keeps its tag on the earlier release commit.
+  if (target && (increased || !isAncestor(target, sha))) {
     throw new Error(`${tag} already points to ${target}, not ${sha}. Refusing to move it.`);
+  }
+  if (!increased) {
+    return { reason: `Version did not increase (${before} → ${version}).` };
   }
 
   const latest = await latestVersion(manifest);
@@ -42,6 +44,10 @@ if (import.meta.main) {
       const ref = `refs/tags/${candidate}`;
       const output = execFileSync('git', ['ls-remote', 'origin', ref, `${ref}^{}`], { encoding: 'utf8' });
       return resolveTagRef(output, ref);
+    },
+    isAncestor: (ancestor, descendant) => {
+      const status = execFileSync('gh', ['api', `repos/${process.env.GITHUB_REPOSITORY}/compare/${ancestor}...${descendant}`, '--jq', '.status'], { encoding: 'utf8' }).trim();
+      return status === 'ahead';
     },
     latestVersion: fetchMarketplaceVersion,
   });
