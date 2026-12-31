@@ -13,7 +13,12 @@ on:
           - major
   push:
     branches: [master]
-    paths: [package.json]
+    paths:
+      - package.json
+      - .github/workflows/publish.yml
+      - .github/scripts/plan-release.mjs
+      - .github/scripts/run-release-plan.mjs
+      - .github/scripts/marketplace-version.mjs
   release:
     types: [published]
 
@@ -94,11 +99,17 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
         run: |
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$BEFORE" --jq .content | base64 --decode)
-          tag=$(node .github/scripts/plan-release.mjs <<< "$previous")
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          plan=$(node .github/scripts/run-release-plan.mjs)
+          if [[ "$plan" == skip ]]; then
+            exit 0
+          fi
+          if [[ ! "$plan" =~ ^release/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release planner did not return a valid tag or an explicit skip."
+            exit 1
+          fi
+          echo "Planned release: $plan at $GITHUB_SHA"
+          echo "tag=$plan" >> "$GITHUB_OUTPUT"
 
   validate:
     if: github.event_name == 'release' && toJSON(github.event.release.prerelease) == 'false'
@@ -135,7 +146,11 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   create-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      needs.plan-release.result == 'success' && needs.plan-release.outputs.tag != '' &&
+      needs.test.result == 'success'
     needs: [plan-release, test]
     runs-on: ubuntu-latest
     environment: release-tagging
