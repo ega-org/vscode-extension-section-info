@@ -11,6 +11,9 @@ on:
           - patch
           - minor
           - major
+  push:
+    branches: [master]
+    paths: [package.json]
   release:
     types: [published]
 
@@ -68,10 +71,34 @@ jobs:
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base master --head "$branch" \
             --title "Bump version to v$VERSION" \
-            --body "Updates the package and lockfile version. After merging, publish a stable GitHub Release tagged \`release/v$VERSION\` at the merged commit."; then
+            --body "Updates the package and lockfile version. After merging, approve the \`release-tagging\` deployment to create \`release/v$VERSION\` and its GitHub Release, then approve \`marketplace-production\` to publish the VSIX."; then
             echo "::error::Could not open the version-bump PR. Check the error above and the repository's Actions setting for creating pull requests. The pushed branch is $branch."
             exit 1
           fi
+
+  plan-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check version, tag and Marketplace
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$BEFORE" --jq .content | base64 --decode)
+          tag=$(node .github/scripts/plan-release.mjs <<< "$previous")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   validate:
     if: github.event_name == 'release' && toJSON(github.event.release.prerelease) == 'false'
@@ -100,10 +127,54 @@ jobs:
           NODE
 
   test:
-    needs: validate
+    needs: [validate, plan-release]
+    if: >-
+      !cancelled() &&
+      (needs.validate.result == 'success' ||
+      (needs.plan-release.result == 'success' && needs.plan-release.outputs.tag != ''))
     uses: ./.github/workflows/ci.yml
 
+  create-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [plan-release, test]
+    runs-on: ubuntu-latest
+    environment: release-tagging
+    steps:
+      - name: Verify release-tagging protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/environments/release-tagging" --jq \
+            '.can_admins_bypass == false and any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)')
+          if [[ "$protected" != true ]]; then
+            echo "::error::Configure required reviewers and disable admin bypass for release-tagging before creating a release."
+            exit 1
+          fi
+      - name: Create release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Create protected tag and stable release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.plan-release.outputs.tag }}
+        run: |
+          # Creating the ref explicitly fails rather than releasing an existing tag at a different SHA.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+          if ! gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes --title "$TAG" --prerelease=false --draft=false; then
+            echo "::error::Tag $TAG was created at $GITHUB_SHA. Check Releases before publishing a stable release for that existing tag; a rerun will not recreate it."
+            exit 1
+          fi
+
   package:
+    if: github.event_name == 'release'
     needs: test
     runs-on: ubuntu-latest
     steps:
