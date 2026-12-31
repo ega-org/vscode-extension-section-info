@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parseVersion } from './marketplace-version.mjs';
 import { planRelease, resolveTagRef } from './plan-release.mjs';
 
 const sha = 'a'.repeat(40);
 const otherSha = 'b'.repeat(40);
 const inputs = {
-  before: '0.9.9',
   manifest: { version: '0.10.0' },
   sha,
   lookupTag: () => undefined,
@@ -14,7 +18,7 @@ const inputs = {
   latestVersion: async () => parseVersion('0.9.10'),
 };
 
-test('only a new version above the Marketplace version gets a release tag', async () => {
+test('an untagged version above the Marketplace version gets a release tag', async () => {
   assert.deepEqual(await planRelease(inputs), { tag: 'release/v0.10.0' });
   for (const latest of ['0.10.0', '0.11.0']) {
     const result = await planRelease({ ...inputs, latestVersion: async () => parseVersion(latest) });
@@ -22,34 +26,16 @@ test('only a new version above the Marketplace version gets a release tag', asyn
   }
 });
 
-test('dependency-only changes and version downgrades skip without a Marketplace lookup', async () => {
-  const latestVersion = async () => assert.fail('Unexpected Marketplace lookup');
-  for (const before of ['0.10.0', '0.11.0']) {
-    assert.match((await planRelease({ ...inputs, before, latestVersion })).reason, /did not increase/);
-    const released = await planRelease({ ...inputs, before, latestVersion, lookupTag: () => otherSha, isAncestor: () => true });
-    assert.match(released.reason, /did not increase/);
-  }
-});
-
-test('a tag at another commit fails before the version check unless it is the earlier release', async () => {
-  const latestVersion = async () => assert.fail('Unexpected Marketplace lookup');
-  for (const before of ['0.10.0', '0.11.0']) {
-    await assert.rejects(
-      planRelease({ ...inputs, before, latestVersion, lookupTag: () => otherSha, isAncestor: () => false }),
-      /Refusing to move/,
-    );
-  }
-  await assert.rejects(
-    planRelease({ ...inputs, latestVersion, lookupTag: () => otherSha, isAncestor: () => true }),
-    /Refusing to move/,
-  );
-});
-
-test('an existing tag skips at the selected commit but fails at any other commit', async () => {
+test('an existing tag skips at the selected commit or an ancestor but fails elsewhere', async () => {
   const latestVersion = async () => assert.fail('Unexpected Marketplace lookup');
   const result = await planRelease({ ...inputs, latestVersion, lookupTag: () => sha });
   assert.match(result.reason, /already points/);
-  await assert.rejects(planRelease({ ...inputs, latestVersion, lookupTag: () => otherSha }), /Refusing to move/);
+  const ancestor = await planRelease({ ...inputs, latestVersion, lookupTag: () => otherSha, isAncestor: () => true });
+  assert.match(ancestor.reason, /already points/);
+  await assert.rejects(
+    planRelease({ ...inputs, latestVersion, lookupTag: () => otherSha, isAncestor: () => false }),
+    /Refusing to move/,
+  );
 });
 
 test('a failed Marketplace lookup blocks a release', async () => {
@@ -62,4 +48,42 @@ test('uses the peeled commit of an annotated tag and the direct SHA of a lightwe
   assert.equal(resolveTagRef('', ref), undefined);
   assert.equal(resolveTagRef(`${sha}\t${ref}\n`, ref), sha);
   assert.equal(resolveTagRef(`${otherSha}\t${ref}\n${sha}\t${ref}^{}\n`, ref), sha);
+});
+
+test('the CLI emits a tag or an explicit skip, and fails without a push context', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'release-plan-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q'], { cwd });
+  execFileSync('git', ['remote', 'add', 'origin', '.'], { cwd });
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({
+    name: 'quick-copy-as-markdown', publisher: 'akiega', version: '0.10.0',
+  }));
+  const cli = fileURLToPath(new URL('./run-release-plan.mjs', import.meta.url));
+  const run = (marketplaceVersion, githubSha = sha) => {
+    const gallery = { results: [{ extensions: [{
+      publisher: { publisherName: 'akiega' },
+      extensionName: 'quick-copy-as-markdown',
+      versions: [{ version: marketplaceVersion }],
+    }] }] };
+    const fixture = `globalThis.fetch = async () => Response.json(${JSON.stringify(gallery)});`;
+    return spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(fixture)}`, cli], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_SHA: githubSha, GITHUB_REPOSITORY: 'ega-org/vscode-extension-section-info' },
+    });
+  };
+
+  const release = run('0.9.10');
+  assert.equal(release.status, 0, release.stderr);
+  assert.equal(release.stdout.trim(), 'release/v0.10.0');
+
+  const skip = run('0.10.0');
+  assert.equal(skip.status, 0, skip.stderr);
+  assert.equal(skip.stdout.trim(), 'skip');
+  assert.match(skip.stderr, /Skipping release: .*not newer than Marketplace/);
+
+  const failure = run('0.9.10', '');
+  assert.equal(failure.status, 1, failure.stderr);
+  assert.equal(failure.stdout, '');
+  assert.match(failure.stderr, /requires GITHUB_SHA/);
 });
