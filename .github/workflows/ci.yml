@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        vscode: ['1.146.0', stable]
+    env:
+      VSCODE_TEST_VERSION: ${{ matrix.vscode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Test screenshot publisher
+        if: runner.os == 'Linux' && matrix.vscode == 'stable'
+        run: python3 -B -m unittest discover -s .github/scripts -p test_publish_section_info_screenshot.py
+      - run: npm run package
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm test
+      - if: runner.os == 'Windows'
+        run: npm test

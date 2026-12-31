@@ -1,4 +1,5 @@
 .vscode/**
+.github/**
 .vscode-test/**
 doc
 node_modules
