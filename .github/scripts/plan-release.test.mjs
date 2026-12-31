@@ -10,6 +10,7 @@ const inputs = {
   manifest: { version: '0.10.0' },
   sha,
   lookupTag: () => undefined,
+  isAncestor: () => assert.fail('Unexpected ancestry lookup'),
   latestVersion: async () => parseVersion('0.9.10'),
 };
 
@@ -21,11 +22,27 @@ test('only a new version above the Marketplace version gets a release tag', asyn
   }
 });
 
-test('dependency-only changes and version downgrades skip before checking tags', async () => {
+test('dependency-only changes and version downgrades skip without a Marketplace lookup', async () => {
+  const latestVersion = async () => assert.fail('Unexpected Marketplace lookup');
   for (const before of ['0.10.0', '0.11.0']) {
-    const result = await planRelease({ ...inputs, before, lookupTag: () => assert.fail('Unexpected tag lookup') });
-    assert.match(result.reason, /did not increase/);
+    assert.match((await planRelease({ ...inputs, before, latestVersion })).reason, /did not increase/);
+    const released = await planRelease({ ...inputs, before, latestVersion, lookupTag: () => otherSha, isAncestor: () => true });
+    assert.match(released.reason, /did not increase/);
   }
+});
+
+test('a tag at another commit fails before the version check unless it is the earlier release', async () => {
+  const latestVersion = async () => assert.fail('Unexpected Marketplace lookup');
+  for (const before of ['0.10.0', '0.11.0']) {
+    await assert.rejects(
+      planRelease({ ...inputs, before, latestVersion, lookupTag: () => otherSha, isAncestor: () => false }),
+      /Refusing to move/,
+    );
+  }
+  await assert.rejects(
+    planRelease({ ...inputs, latestVersion, lookupTag: () => otherSha, isAncestor: () => true }),
+    /Refusing to move/,
+  );
 });
 
 test('an existing tag skips at the selected commit but fails at any other commit', async () => {
