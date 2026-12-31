@@ -68,7 +68,7 @@ jobs:
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base master --head "$branch" \
             --title "Bump version to v$VERSION" \
-            --body "Updates the package and lockfile version. After merging, publish a stable GitHub Release tagged \`v$VERSION\` at the merged commit."; then
+            --body "Updates the package and lockfile version. After merging, publish a stable GitHub Release tagged \`release/v$VERSION\` at the merged commit."; then
             echo "::error::Could not open the version-bump PR. Check the error above and the repository's Actions setting for creating pull requests. The pushed branch is $branch."
             exit 1
           fi
@@ -90,8 +90,9 @@ jobs:
           node <<'NODE'
           const { publisher, version } = require('./package.json');
           const tag = process.env.RELEASE_TAG;
-          if (!version || (tag !== version && tag !== `v${version}`)) {
-            throw new Error(`Release tag ${JSON.stringify(tag)} does not match package version ${JSON.stringify(version)}`);
+          const expectedTag = `release/v${version}`;
+          if (typeof version !== 'string' || !version || tag !== expectedTag) {
+            throw new Error(`Release tag ${JSON.stringify(tag)} must be exactly ${JSON.stringify(expectedTag)} (release/v + package.json version)`);
           }
           if (publisher !== 'akiega') {
             throw new Error(`Expected Marketplace publisher "akiega", got ${JSON.stringify(publisher)}`);
@@ -142,6 +143,7 @@ jobs:
     if: github.event_name == 'release'
     needs: attach
     runs-on: ubuntu-latest
+    environment: marketplace-production
     permissions:
       contents: read
       id-token: write
