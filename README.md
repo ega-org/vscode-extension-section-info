@@ -90,3 +90,10 @@ If There is no setting like above, this extension set the below setting automati
 	"format": "file: ${fileRelativePath}\nline:${line}\ncode:\n```${lang}\n${selectionText}\n```\n"
 }
 ```
+
+## Automation
+
+- **CI** builds and tests on Ubuntu and Windows using both VS Code 1.146.0 (the minimum supported version) and latest stable. Extension tests use an isolated profile.
+- **Section Info screenshot** captures a real VS Code window showing selected TypeScript and the Markdown copied from it. The capture runs only for same-repository PRs by owners, members, and collaborators. Once the publisher is on the default branch, it verifies the source run and current PR head and posts the image to the PR's **Artifacts** tab (GitHub public preview). The publisher never runs PR code.
+- **Publish VSIX** packages `extension.vsix` as the `extension-vsix` Actions artifact after CI passes. A manual run stops there. Publishing a non-prerelease GitHub Release whose tag matches `package.json` (for example `v0.55.0` or `0.55.0`) attaches that VSIX to the release and publishes the same binary to the Marketplace. Prereleases are skipped.
+- Before publishing, create a [Marketplace Trusted Publishing policy](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) for publisher `akiega`: repository owner `ega-org`, repository `vscode-extension-section-info`, workflow `publish.yml`, environment **blank**. The workflow does not use a Marketplace PAT.

@@ -1,0 +1,102 @@
+name: Publish VSIX
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-vsix-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && toJSON(github.event.release.prerelease) == 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - name: Validate release tag and publisher
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node <<'NODE'
+          const { publisher, version } = require('./package.json');
+          const tag = process.env.RELEASE_TAG;
+          if (!version || (tag !== version && tag !== `v${version}`)) {
+            throw new Error(`Release tag ${JSON.stringify(tag)} does not match package version ${JSON.stringify(version)}`);
+          }
+          if (publisher !== 'akiega') {
+            throw new Error(`Expected Marketplace publisher "akiega", got ${JSON.stringify(publisher)}`);
+          }
+          NODE
+
+  test:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Package VSIX
+        run: npx --no-install vsce package --no-dependencies --out extension.vsix
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: extension-vsix
+          path: extension.vsix
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: extension-vsix
+      - name: Attach VSIX to the GitHub release
+        uses: softprops/action-gh-release@v3.0.6
+        with:
+          files: extension.vsix
+          fail_on_unmatched_files: true
+
+  publish:
+    if: github.event_name == 'release'
+    needs: attach
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: extension-vsix
+      - name: Publish VSIX to the Marketplace
+        run: npx --no-install vsce publish --oidc --packagePath extension.vsix

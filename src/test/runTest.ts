@@ -18,14 +18,30 @@ async function main() {
 		try {
 			const userSettingsDir = path.join(userDataDir, 'User');
 			fs.mkdirSync(userSettingsDir);
-			fs.writeFileSync(path.join(userSettingsDir, 'settings.json'), '{\n  "chat.disableAIFeatures": true\n}\n');
+			const screenshotDir = process.env.SECTION_INFO_SCREENSHOT_DIR;
+			const settings: [string, string | boolean][] = [['chat.disableAIFeatures', true]];
+			if (screenshotDir) {
+				settings.push(
+					['workbench.startupEditor', 'none'],
+					['workbench.activityBar.location', 'hidden'],
+					['workbench.colorTheme', 'Dark Modern'],
+					['editor.minimap.enabled', false],
+					['editor.wordWrap', 'on'],
+					['security.workspace.trust.enabled', false]
+				);
+			}
+			fs.writeFileSync(path.join(userSettingsDir, 'settings.json'), JSON.stringify(Object.fromEntries(settings)));
 
 			// Download VS Code, unzip it and run the integration test with isolated user settings.
 			await runTests({
 				version: process.env.VSCODE_TEST_VERSION || '1.146.0',
 				extensionDevelopmentPath,
 				extensionTestsPath,
-				launchArgs: ['--disable-extensions', `--user-data-dir=${userDataDir}`]
+				launchArgs: [
+					'--disable-extensions',
+					`--user-data-dir=${userDataDir}`,
+					...(screenshotDir ? [path.join(screenshotDir, 'demo')] : [])
+				]
 			});
 		} finally {
 			fs.rmSync(userDataDir, { recursive: true, force: true });
